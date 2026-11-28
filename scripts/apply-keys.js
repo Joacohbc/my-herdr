@@ -29,7 +29,11 @@ const tabBindings = {
   "ctrl-shift-p": "mod.open:command-palette",
   "ctrl-shift-e": "tabs-custom.toggle_editor_mode",
   "ctrl-shift-g": "tabs-custom.toggle_gemini_panel",
+  "ctrl-shift-m": "tabs-custom.open_notes",
 };
+
+keys.global["ctrl-shift-n"] = "space.new";
+delete keys.terminal["ctrl-shift-n"];
 
 Object.assign(keys.global, {
   "alt-left": "pane.go:left",

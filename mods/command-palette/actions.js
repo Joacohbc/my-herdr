@@ -108,7 +108,24 @@ export function validateRelativePath(raw) {
   return { ok: true, relPath: parts.join("/"), parts };
 }
 
-export async function createFsEntry({ root, on, baseDir, rawPath, isDir, allowExisting = false }) {
+const INIT_HNOTE_PY = `
+import json, os, sys, time, zipfile
+target, title = sys.argv[1], sys.argv[2]
+if os.path.exists(target):
+    print("File already exists", file=sys.stderr)
+    raise SystemExit(2)
+parent = os.path.dirname(target)
+if parent:
+    os.makedirs(parent, exist_ok=True)
+doc = {"version": 2, "title": title, "blocks": [{"id": "b-init-1", "type": "paragraph", "runs": []}]}
+meta = {"version": 2, "title": title, "updatedAt": int(time.time() * 1000)}
+with zipfile.ZipFile(target, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+    zf.writestr("note.md", b"")
+    zf.writestr("doc.json", json.dumps(doc, ensure_ascii=False, indent=2).encode("utf-8"))
+    zf.writestr("meta.json", json.dumps(meta, ensure_ascii=False, indent=2).encode("utf-8"))
+`;
+
+export async function createFsEntry({ root, on, baseDir, rawPath, isDir, isHnote = false }) {
   if (!root) return { ok: false, error: "No active folder in current space." };
   const validated = validateRelativePath(rawPath);
   if (!validated.ok) return validated;
@@ -117,14 +134,18 @@ export async function createFsEntry({ root, on, baseDir, rawPath, isDir, allowEx
   const relPath = prefix ? `${prefix}/${validated.relPath}` : validated.relPath;
   const absPath = `${root.replace(/\/+$/, "")}/${relPath}`;
   const parentRel = relPath.includes("/") ? relPath.slice(0, relPath.lastIndexOf("/")) : "";
+  const name = relPath.split("/").pop() || relPath;
 
-  const script = isDir
-    ? 'if [ -e "$1" ]; then echo "Path already exists" >&2; exit 2; fi; mkdir -p -- "$1"'
-    : allowExisting
-      ? 'if [ -d "$1" ]; then echo "Path is a directory" >&2; exit 3; fi; mkdir -p -- "$(dirname "$1")"; [ -e "$1" ] || : > "$1"'
+  let res;
+  if (!isDir && (isHnote || relPath.toLowerCase().endsWith(".hnote"))) {
+    const title = name.replace(/\.hnote$/i, "") || "Untitled";
+    res = await exec("python3", ["-c", INIT_HNOTE_PY, absPath, title], { cwd: root, on: on ?? null, timeout: 8000 });
+  } else {
+    const script = isDir
+      ? 'if [ -e "$1" ]; then echo "Path already exists" >&2; exit 2; fi; mkdir -p -- "$1"'
       : 'if [ -e "$1" ]; then echo "File already exists" >&2; exit 2; fi; mkdir -p -- "$(dirname "$1")"; : > "$1"';
-
-  const res = await exec("sh", ["-c", script, "_", absPath], { cwd: root, on: on ?? null, timeout: 8000 });
+    res = await exec("sh", ["-c", script, "_", absPath], { cwd: root, on: on ?? null, timeout: 8000 });
+  }
   if (res.code !== 0) {
     return { ok: false, error: (res.stderr || res.stdout || "Could not create entry").trim() };
   }
@@ -137,51 +158,36 @@ export async function createFsEntry({ root, on, baseDir, rawPath, isDir, allowEx
     relPath,
     absPath,
     parentRel,
-    name: relPath.split("/").pop() || relPath,
+    name,
   };
 }
 
-export async function detectTerminalEditor(on) {
-  try {
-    const res = await exec(
-      "sh",
-      ["-c", 'for ed in micro nano vi; do if command -v "$ed" >/dev/null 2>&1; then printf "%s" "$ed"; exit 0; fi; done; exit 1'],
-      { on: on ?? null, timeout: 4000 },
-    );
-    const detected = (res.stdout || "").trim();
-    if (res.code === 0 && detected) return detected;
-  } catch {}
-  return "nano";
-}
-
-export async function openInTerminalEditor({ absPath, folder, on, place = "tab", name }) {
-  const editor = await detectTerminalEditor(on);
-  const label = name ? `${editor}: ${name}` : editor;
-  run("terminal.open", {
-    argv: [editor, absPath],
-    ...(folder ? { folder } : {}),
-    place,
-    name: label,
-  });
-  return editor;
-}
-
 export function openInFileViewer({ relPath, root, on, name }) {
+  const isHnote = relPath.toLowerCase().endsWith(".hnote");
+  const targetMod = isHnote ? "rich-notes" : "file-viewer";
+  const openKey = isHnote ? "rich-notes.open" : "file-viewer.open";
+  const metaKey = isHnote ? "rich-notes.meta" : "file-viewer.meta";
   const editorMode = Boolean(shared("editor.mode")?.enabled);
   const activeSpace = spaces().find(s => s.active);
   const f = focused();
   const sameSpaceFocus = f?.space === activeSpace?.id ? f : null;
   const tabId = sameSpaceFocus?.tab ?? activeSpace?.tabs?.find(t => t.active)?.id ?? null;
   const focusedPaneId = sameSpaceFocus?.pane ?? null;
-  const payload = { file: relPath, root, on: on ?? null, tab: tabId, line: null, col: null, matchLen: null, editFirst: editorMode };
+  const payload = {
+    file: relPath,
+    root,
+    on: on ?? null,
+    tab: tabId,
+    ...(isHnote ? {} : { line: null, col: null, matchLen: null, editFirst: editorMode }),
+  };
   const allPanes = panes();
   const tabPanes = tabId ? allPanes.filter(p => p.tab === tabId) : [];
-  const existing = tabPanes.find(p => p.pane === focusedPaneId && p.mod === "file-viewer") ?? tabPanes.find(p => p.mod === "file-viewer");
-  const meta = shared("file-viewer.meta") ?? {};
+  const existing = tabPanes.find(p => p.pane === focusedPaneId && p.mod === targetMod) ?? tabPanes.find(p => p.mod === targetMod);
+  const meta = shared(metaKey) ?? {};
 
   if (existing && !meta[existing.pane]?.dirty) {
-    const prevSeq = shared("file-viewer.open")?.seq ?? 0;
-    setShared("file-viewer.open", { ...payload, pane: existing.pane, replace: true, seq: prevSeq + 1 });
+    const prevSeq = shared(openKey)?.seq ?? 0;
+    setShared(openKey, { ...payload, pane: existing.pane, replace: true, seq: prevSeq + 1 });
     run("pane.focus", { pane: existing.pane });
     run("pane.rename", { pane: existing.pane, name });
     if (tabPanes.length === 1) run("tab.rename", { id: tabId, name });
@@ -189,11 +195,11 @@ export function openInFileViewer({ relPath, root, on, name }) {
   }
 
   if (existing && meta[existing.pane]?.dirty) {
-    run("tab.new", { name, mod: "file-viewer", props: { ...payload, tab: null, solo: true } });
+    run("tab.new", { name, mod: targetMod, props: { ...payload, tab: null, solo: true } });
     return;
   }
 
-  const res = run("pane.split", { direction: "right", mod: "file-viewer", props: payload });
+  const res = run("pane.split", { direction: "right", mod: targetMod, props: payload });
   if (res?.pane) run("pane.rename", { pane: res.pane, name });
 }
 
@@ -429,12 +435,13 @@ const CUSTOM_COMMANDS = [
     action: { kind: "switch-mode", mode: "create-folder" },
   },
   {
-    id: "custom:quick-edit",
-    group: "Files",
-    title: "Quick Edit in Terminal (micro / nano)",
-    subtitle: "Create or open a file directly in micro/nano",
-    words: "edit micro nano editor terminal create file",
-    action: { kind: "switch-mode", mode: "quick-edit" },
+    id: "custom:rich-notes",
+    group: "Notes",
+    title: "New Rich Note / Prompt",
+    subtitle: "Open the Rich Text + Images editor (.hnote & .md prompt export)",
+    words: "note rich text prompt image markdown hnote editor ctrl-shift-m",
+    shortcutKey: "tabs-custom.open_notes",
+    action: { kind: "run", command: "tabs-custom.open_notes" },
   },
   {
     id: "custom:run-command",

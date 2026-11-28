@@ -17,6 +17,12 @@
       "command": "tabs-custom.toggle_gemini_panel",
       "group": "Gemini",
       "words": "gemini web ai chat chrome cookie ctrl-shift-g"
+    },
+    {
+      "title": "New Rich Note / Prompt",
+      "command": "tabs-custom.open_notes",
+      "group": "Notes",
+      "words": "rich text note prompt image markdown hnote ctrl-shift-m"
     }
   ]
 }

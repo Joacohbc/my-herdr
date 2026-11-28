@@ -591,6 +591,28 @@ export default class FilesSearch extends View {
     });
   }
 
+  openRootContextMenu() {
+    if (!this.root) return;
+    openOverlay({
+      mod: "files-search",
+      kind: "popup",
+      width: 228,
+      height: 112,
+      props: {
+        menu: {
+          isRoot: true,
+          isDir: true,
+          relPath: "",
+          absPath: this.root,
+          name: "",
+          baseDir: "",
+          root: this.root,
+          on: this.on ?? null,
+        },
+      },
+    });
+  }
+
   openContextMenu(relPath, isDir) {
     if (!relPath || !this.root) return;
     const absPath = `${this.root.replace(/\/+$/, "")}/${relPath}`;
@@ -600,7 +622,7 @@ export default class FilesSearch extends View {
       mod: "files-search",
       kind: "popup",
       width: 228,
-      height: isDir ? 210 : 274,
+      height: isDir ? 242 : 284,
       props: {
         menu: {
           relPath,
@@ -725,15 +747,16 @@ export default class FilesSearch extends View {
       if (overlay) closeOverlay(overlay);
       notify({ title: label, body: value, timeout: 1800 });
     };
-    const openCreateFromMenu = mode => {
+    const openCreateFromMenu = (mode, fileKind = "file") => {
       if (overlay) closeOverlay(overlay);
       openOverlay({
         mod: "command-palette",
         kind: "dialog",
         width: 520,
-        height: 260,
+        height: 296,
         props: {
           mode,
+          fileKind,
           baseDir: m.baseDir ?? "",
           root: m.root,
           on: m.on ?? null,
@@ -762,65 +785,50 @@ export default class FilesSearch extends View {
       .bg(t.popover ?? t.surface)
       .text_color(t.foreground)
       .when(Boolean(fontFamily), el => el.font_family(fontFamily))
-      .child(menuItem("ctx-new-file", "New File…", () => openCreateFromMenu("create-file")))
+      .child(menuItem("ctx-new-file", "New File…", () => openCreateFromMenu("create-file", "file")))
+      .child(menuItem("ctx-new-hnote", "New Rich Note (.hnote)…", () => openCreateFromMenu("create-file", "hnote")))
       .child(menuItem("ctx-new-folder", "New Folder…", () => openCreateFromMenu("create-folder")))
-      .child(div().h(1).my(2).bg(t.border))
-      .child(menuItem("ctx-copy-rel", "Copy Relative Path", (_e, cx) => copyAndClose("Relative path copied", m.relPath, cx)))
-      .child(menuItem("ctx-copy-abs", "Copy Absolute Path", (_e, cx) => copyAndClose("Absolute path copied", m.absPath, cx)))
-      .child(menuItem("ctx-copy-name", "Copy Name", (_e, cx) => copyAndClose("Name copied", m.name, cx)))
-      .when(!m.isDir, el =>
+      .when(!m.isRoot, el =>
         el
           .child(div().h(1).my(2).bg(t.border))
-          .child(
-            menuItem("ctx-open-tab", "Open in New Tab", () => {
-              if (overlay) closeOverlay(overlay);
-              const editorMode = Boolean(shared("editor.mode")?.enabled);
-              const activeSpace = spaces().find(s => s.active);
-              const spaceTabIds = new Set((activeSpace?.tabs ?? []).map(t => t.id));
-              const meta = shared("file-viewer.meta") ?? {};
-              const existingTabPane = panes().find(p => {
-                if (p.mod !== "file-viewer" || !spaceTabIds.has(p.tab)) return false;
-                const pm = meta[p.pane];
-                return pm?.file === m.relPath && pm.root === m.root && (pm.on ?? null) === (m.on ?? null);
-              });
-              if (existingTabPane) {
-                run("tab.select", { id: existingTabPane.tab });
-                run("pane.focus", { pane: existingTabPane.pane });
-                return;
-              }
-              const res = run("tab.new", {
-                name: m.name,
-                mod: "file-viewer",
-                props: { file: m.relPath, root: m.root, on: m.on, tab: null, solo: true, editFirst: editorMode },
-              });
-              if (res?.pane) run("pane.rename", { pane: res.pane, name: m.name });
-            }),
+          .child(menuItem("ctx-copy-rel", "Copy Relative Path", (_e, cx) => copyAndClose("Relative path copied", m.relPath, cx)))
+          .child(menuItem("ctx-copy-abs", "Copy Absolute Path", (_e, cx) => copyAndClose("Absolute path copied", m.absPath, cx)))
+          .child(menuItem("ctx-copy-name", "Copy Name", (_e, cx) => copyAndClose("Name copied", m.name, cx)))
+          .when(!m.isDir, fileEl =>
+            fileEl
+              .child(div().h(1).my(2).bg(t.border))
+              .child(
+                menuItem("ctx-open-tab", "Open in New Tab", () => {
+                  if (overlay) closeOverlay(overlay);
+                  const isHnote = m.relPath.toLowerCase().endsWith(".hnote");
+                  const targetMod = isHnote ? "rich-notes" : "file-viewer";
+                  const editorMode = Boolean(shared("editor.mode")?.enabled);
+                  const activeSpace = spaces().find(s => s.active);
+                  const spaceTabIds = new Set((activeSpace?.tabs ?? []).map(t => t.id));
+                  const meta = shared(isHnote ? "rich-notes.meta" : "file-viewer.meta") ?? {};
+                  const existingTabPane = panes().find(p => {
+                    if (p.mod !== targetMod || !spaceTabIds.has(p.tab)) return false;
+                    const pm = meta[p.pane];
+                    const pmFile = pm?.relFile ?? pm?.file;
+                    return pmFile === m.relPath && pm?.root === m.root && (pm?.on ?? null) === (m.on ?? null);
+                  });
+                  if (existingTabPane) {
+                    run("tab.select", { id: existingTabPane.tab });
+                    run("pane.focus", { pane: existingTabPane.pane });
+                    return;
+                  }
+                  const res = run("tab.new", {
+                    name: m.name,
+                    mod: targetMod,
+                    props: { file: m.relPath, root: m.root, on: m.on, tab: null, solo: true, ...(isHnote ? {} : { editFirst: editorMode }) },
+                  });
+                  if (res?.pane) run("pane.rename", { pane: res.pane, name: m.name });
+                }),
+              ),
           )
-          .child(
-            menuItem("ctx-edit-terminal", "Edit in Terminal (micro/nano)", (_e, cx) => {
-              if (overlay) closeOverlay(overlay);
-              cx.spawn(async () => {
-                let editor = "nano";
-                try {
-                  const r = await exec(
-                    "sh",
-                    ["-c", 'for ed in micro nano vi; do if command -v "$ed" >/dev/null 2>&1; then printf "%s" "$ed"; exit 0; fi; done; exit 1'],
-                    { on: m.on ?? null, timeout: 4000 },
-                  );
-                  if (r.code === 0 && r.stdout.trim()) editor = r.stdout.trim();
-                } catch {}
-                run("terminal.open", {
-                  argv: [editor, m.absPath],
-                  folder: m.root,
-                  place: "tab",
-                  name: `${editor}: ${m.name}`,
-                });
-              });
-            }),
-          ),
-      )
-      .child(div().h(1).my(2).bg(t.border))
-      .child(menuItem("ctx-delete", "Delete…", (_e, cx) => this.beginDelete(cx)).text_color(t.ansi1));
+          .child(div().h(1).my(2).bg(t.border))
+          .child(menuItem("ctx-delete", "Delete…", (_e, cx) => this.beginDelete(cx)).text_color(t.ansi1)),
+      );
   }
 
   getActiveViewerFile() {
@@ -839,6 +847,10 @@ export default class FilesSearch extends View {
   show(path, cx, locationTarget = null, event = null) {
     if (!path || !this.root) return;
     const { activeSpace, tabId, focusedPaneId } = getActiveTabContext();
+    const isHnote = path.toLowerCase().endsWith(".hnote");
+    const targetMod = isHnote ? "rich-notes" : "file-viewer";
+    const openKey = isHnote ? "rich-notes.open" : "file-viewer.open";
+    const metaKey = isHnote ? "rich-notes.meta" : "file-viewer.meta";
     const editorMode = Boolean(shared("editor.mode")?.enabled);
     const forceNewPane = Boolean(event?.modifiers?.shift);
     const openInNewTab = Boolean(event?.modifiers?.control || event?.modifiers?.platform);
@@ -849,26 +861,29 @@ export default class FilesSearch extends View {
       root: this.root,
       on: this.on ?? null,
       tab: tabId,
-      line: locationTarget?.line ?? null,
-      col: locationTarget?.col ?? null,
-      matchLen: locationTarget?.matchLen ?? null,
-      editFirst: editorMode,
+      ...(isHnote ? {} : {
+        line: locationTarget?.line ?? null,
+        col: locationTarget?.col ?? null,
+        matchLen: locationTarget?.matchLen ?? null,
+        editFirst: editorMode,
+      }),
     };
 
     const allPanes = panes();
-    const meta = shared("file-viewer.meta") ?? {};
+    const meta = shared(metaKey) ?? {};
 
     const openTabDeduplicated = () => {
       const spaceTabIds = new Set((activeSpace?.tabs ?? []).map(t => t.id));
       const existingTabPane = allPanes.find(p => {
-        if (p.mod !== "file-viewer" || !spaceTabIds.has(p.tab)) return false;
+        if (p.mod !== targetMod || !spaceTabIds.has(p.tab)) return false;
         const m = meta[p.pane];
-        return m?.file === path && m.root === this.root && (m.on ?? null) === (this.on ?? null);
+        const mFile = m?.relFile ?? m?.file;
+        return mFile === path && m?.root === this.root && (m?.on ?? null) === (this.on ?? null);
       });
       if (existingTabPane) {
         run("tab.select", { id: existingTabPane.tab });
         run("pane.focus", { pane: existingTabPane.pane });
-        if (locationTarget?.line) {
+        if (!isHnote && locationTarget?.line) {
           const prevSeq = shared("file-viewer.open")?.seq ?? 0;
           setShared("file-viewer.open", {
             ...payload,
@@ -882,7 +897,7 @@ export default class FilesSearch extends View {
       }
       run("tab.new", {
         name: fileName,
-        mod: "file-viewer",
+        mod: targetMod,
         props: { ...payload, tab: null, solo: true },
       });
     };
@@ -894,18 +909,19 @@ export default class FilesSearch extends View {
 
     const tabPanes = tabId ? allPanes.filter(p => p.tab === tabId) : [];
     const existing = !forceNewPane
-      ? (tabPanes.find(p => p.pane === focusedPaneId && p.mod === "file-viewer") ?? tabPanes.find(p => p.mod === "file-viewer"))
+      ? (tabPanes.find(p => p.pane === focusedPaneId && p.mod === targetMod) ?? tabPanes.find(p => p.mod === targetMod))
       : null;
 
     if (existing) {
       const existingMeta = meta[existing.pane];
-      const isSameFile = existingMeta?.file === path && existingMeta.root === this.root && (existingMeta.on ?? null) === (this.on ?? null);
+      const existingFile = existingMeta?.relFile ?? existingMeta?.file;
+      const isSameFile = existingFile === path && existingMeta?.root === this.root && (existingMeta?.on ?? null) === (this.on ?? null);
       if (existingMeta?.dirty && !isSameFile) {
         openTabDeduplicated();
         return;
       }
-      const prevSeq = shared("file-viewer.open")?.seq ?? 0;
-      setShared("file-viewer.open", { ...payload, pane: existing.pane, replace: true, seq: prevSeq + 1 });
+      const prevSeq = shared(openKey)?.seq ?? 0;
+      setShared(openKey, { ...payload, pane: existing.pane, replace: true, seq: prevSeq + 1 });
       run("pane.focus", { pane: existing.pane });
       run("pane.rename", { pane: existing.pane, name: fileName });
       if (tabPanes.length === 1) {
@@ -916,7 +932,7 @@ export default class FilesSearch extends View {
 
     const res = run("pane.split", {
       direction: "right",
-      mod: "file-viewer",
+      mod: targetMod,
       props: payload,
     });
     if (res?.pane) {
@@ -1343,45 +1359,7 @@ export default class FilesSearch extends View {
           .border_b(1)
           .border_color(t.border)
           .child(div().font_semibold().child(panelTitle))
-          .child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(headerRight))
-          .child(
-            div()
-              .id("files-btn-new-file")
-              .px(6)
-              .py(3)
-              .flex_none()
-              .rounded(5)
-              .bg(t.surface)
-              .border_1()
-              .border_color(t.border)
-              .text_size(11)
-              .font_medium()
-              .text_color(t.muted)
-              .cursor_pointer()
-              .tooltip("New File")
-              .hover(s => s.bg(t.hover).text_color(t.foreground))
-              .on_click(() => this.openCreateModal("create-file", ""))
-              .child("+File"),
-          )
-          .child(
-            div()
-              .id("files-btn-new-folder")
-              .px(6)
-              .py(3)
-              .flex_none()
-              .rounded(5)
-              .bg(t.surface)
-              .border_1()
-              .border_color(t.border)
-              .text_size(11)
-              .font_medium()
-              .text_color(t.muted)
-              .cursor_pointer()
-              .tooltip("New Folder")
-              .hover(s => s.bg(t.hover).text_color(t.foreground))
-              .on_click(() => this.openCreateModal("create-folder", ""))
-              .child("+Dir"),
-          ),
+          .child(div().flex_1().min_w(0).truncate().text_right().text_size(11.5).text_color(t.dim).child(headerRight)),
       )
       .child(this.renderSearchBar(t))
       .when(isSearching && this.searchMode === "content", body => body.child(this.renderContentResults(t)))
@@ -1394,6 +1372,10 @@ export default class FilesSearch extends View {
             .min_h(0)
             .overflow_y_scrollbar()
             .p(6)
+            .on_mouse_down("right", (_e, cx) => {
+              cx.stop_propagation();
+              this.openRootContextMenu();
+            })
             .children(this.rows("", 0, [], t, activeViewer))
             .when(Boolean(this.error) || !this.entries.get("")?.length, empty =>
               empty.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))),

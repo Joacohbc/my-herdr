@@ -15,7 +15,6 @@ import {
   loadAliases,
   saveAliases,
   createFsEntry,
-  openInTerminalEditor,
   openInFileViewer,
   runCommandInTerminal,
   openAliasesInViewer,
@@ -60,6 +59,7 @@ export default class CommandPalette extends View {
     this.commands = buildCommandList();
 
     this.fsPath = "";
+    this.fsKind = p?.fileKind === "hnote" ? "hnote" : "file";
     this.fsError = null;
     this.fsBusy = false;
 
@@ -102,7 +102,11 @@ export default class CommandPalette extends View {
     this.searchInput.on("submit", (_e, cx) => this.executeSelected(false, cx));
 
     this.fsInput = InputState.new({
-      placeholder: this.mode === "create-folder" ? "e.g. src/components" : "e.g. src/notes.md",
+      placeholder: this.mode === "create-folder"
+        ? "e.g. src/components"
+        : this.fsKind === "hnote"
+          ? "e.g. notes/my-prompt.hnote"
+          : "e.g. src/notes.md",
       value: "",
     });
     this.fsInput.on("change", (_e, cx) => {
@@ -110,7 +114,7 @@ export default class CommandPalette extends View {
       this.fsError = null;
       cx.notify();
     });
-    this.fsInput.on("submit", (_e, cx) => this.submitFs(this.mode === "quick-edit", "tab", cx));
+    this.fsInput.on("submit", (_e, cx) => this.submitFs(cx));
 
     this.aliasNameInput = InputState.new({ placeholder: "Alias name (e.g. logs)" });
     this.aliasNameInput.on("change", (_e, cx) => {
@@ -168,7 +172,7 @@ export default class CommandPalette extends View {
   }
 
   focusActiveInput() {
-    if (this.mode === "create-file" || this.mode === "create-folder" || this.mode === "quick-edit") {
+    if (this.mode === "create-file" || this.mode === "create-folder") {
       this.fsInput?.focus();
       return;
     }
@@ -263,8 +267,9 @@ export default class CommandPalette extends View {
     this.mode = mode;
     this.fsError = null;
     this.aliasFormError = null;
-    if (mode === "create-file" || mode === "create-folder" || mode === "quick-edit") {
+    if (mode === "create-file" || mode === "create-folder") {
       this.fsPath = "";
+      this.fsKind = "file";
       this.fsInput?.set_value("");
     }
     this.focusActiveInput();
@@ -381,11 +386,14 @@ export default class CommandPalette extends View {
     this.executeItem(item, forceSplitRight, cx);
   }
 
-  submitFs(openInTerminal, place, cx) {
+  submitFs(cx) {
     if (this.fsBusy) return;
     const isDir = this.mode === "create-folder";
-    const allowExisting = this.mode === "quick-edit";
-    const rawPath = this.fsInput?.value() ?? this.fsPath;
+    let rawPath = (this.fsInput?.value() ?? this.fsPath).trim();
+    const isHnote = !isDir && (this.fsKind === "hnote" || rawPath.toLowerCase().endsWith(".hnote"));
+    if (isHnote && rawPath && !rawPath.toLowerCase().endsWith(".hnote")) {
+      rawPath = `${rawPath}.hnote`;
+    }
 
     this.fsBusy = true;
     this.fsError = null;
@@ -399,7 +407,7 @@ export default class CommandPalette extends View {
           baseDir: this.baseDir,
           rawPath,
           isDir,
-          allowExisting,
+          isHnote,
         });
         if (!res.ok) {
           this.fsError = res.error;
@@ -410,19 +418,6 @@ export default class CommandPalette extends View {
 
         if (isDir) {
           notify({ title: "Folder created", body: res.relPath, timeout: 2000 });
-          this.dismiss();
-          return;
-        }
-
-        if (openInTerminal) {
-          const editor = await openInTerminalEditor({
-            absPath: res.absPath,
-            folder: this.root,
-            on: this.on,
-            place,
-            name: res.name,
-          });
-          notify({ title: `Opened in ${editor}`, body: res.relPath, timeout: 1800 });
           this.dismiss();
           return;
         }
@@ -497,12 +492,8 @@ export default class CommandPalette extends View {
 
   renderFsModal(t, fontFamily) {
     const isFolder = this.mode === "create-folder";
-    const isQuickEdit = this.mode === "quick-edit";
-    const title = isFolder
-      ? "Create Folder"
-      : isQuickEdit
-        ? "Quick Edit in Terminal (micro / nano)"
-        : "Create File";
+    const isHnote = !isFolder && this.fsKind === "hnote";
+    const title = isFolder ? "Create Folder" : isHnote ? "Create Rich Note (.hnote)" : "Create File";
     const targetDisplay = this.root
       ? (this.baseDir ? `${this.root}/${this.baseDir}` : this.root)
       : "No active folder";
@@ -547,6 +538,24 @@ export default class CommandPalette extends View {
           .child(div().text_size(11).text_color(t.dim).child(`Base folder${this.on ? ` (${this.on})` : ""}`))
           .child(div().text_size(11.5).text_color(t.muted).truncate().child(targetDisplay)),
       )
+      .when(!isFolder, el =>
+        el.child(
+          h_flex()
+            .gap(6)
+            .items_center()
+            .child(div().text_size(11).text_color(t.dim).child("Type:"))
+            .child(this.chip("cp-fs-kind-file", "File", this.fsKind === "file", (_e, cx) => {
+              this.fsKind = "file";
+              this.fsInput?.focus();
+              cx.notify();
+            }, t))
+            .child(this.chip("cp-fs-kind-hnote", "Rich Note (.hnote)", this.fsKind === "hnote", (_e, cx) => {
+              this.fsKind = "hnote";
+              this.fsInput?.focus();
+              cx.notify();
+            }, t)),
+        ),
+      )
       .child(
         h_flex()
           .h(36)
@@ -560,7 +569,11 @@ export default class CommandPalette extends View {
           .child(Input.new(this.fsInput).flex_1().h_full().text_size(13).text_color(t.foreground)),
       )
       .when(Boolean(this.fsError), el => el.child(div().text_size(11.5).text_color(t.ansi1).child(this.fsError)))
-      .child(div().text_size(11).text_color(t.dim).child("Nested paths like src/utils/file.js create parent folders automatically."))
+      .child(div().text_size(11).text_color(t.dim).child(
+        this.fsKind === "hnote" && !isFolder
+          ? "Creates a .hnote Rich Text + Images file (.hnote added automatically)."
+          : "Nested paths like src/utils/file.js create parent folders automatically.",
+      ))
       .child(
         h_flex()
           .pt(4)
@@ -583,44 +596,6 @@ export default class CommandPalette extends View {
               .on_click(() => this.dismiss())
               .child("Cancel"),
           )
-          .when(!isFolder && !isQuickEdit, el =>
-            el.child(
-              h_flex()
-                .id("cp-fs-micro")
-                .h(32)
-                .px(12)
-                .items_center()
-                .rounded(6)
-                .bg(t.surface)
-                .border_1()
-                .border_color(t.border)
-                .text_size(12)
-                .text_color(t.foreground)
-                .cursor_pointer()
-                .hover(s => s.bg(t.hover))
-                .on_click((_e, cx) => this.submitFs(true, "tab", cx))
-                .child("Create & Edit (micro/nano)"),
-            ),
-          )
-          .when(isQuickEdit, el =>
-            el.child(
-              h_flex()
-                .id("cp-fs-micro-split")
-                .h(32)
-                .px(12)
-                .items_center()
-                .rounded(6)
-                .bg(t.surface)
-                .border_1()
-                .border_color(t.border)
-                .text_size(12)
-                .text_color(t.foreground)
-                .cursor_pointer()
-                .hover(s => s.bg(t.hover))
-                .on_click((_e, cx) => this.submitFs(true, "right", cx))
-                .child("Split →"),
-            ),
-          )
           .child(
             h_flex()
               .id("cp-fs-submit")
@@ -634,8 +609,8 @@ export default class CommandPalette extends View {
               .text_color(t.solid_foreground)
               .cursor_pointer()
               .hover(s => s.opacity(0.9))
-              .on_click((_e, cx) => this.submitFs(isQuickEdit, "tab", cx))
-              .child(this.fsBusy ? "Working…" : isFolder ? "Create Folder" : isQuickEdit ? "Open in micro/nano" : "Create & Open"),
+              .on_click((_e, cx) => this.submitFs(cx))
+              .child(this.fsBusy ? "Working…" : isFolder ? "Create Folder" : "Create & Open"),
           ),
       );
   }
@@ -751,7 +726,7 @@ export default class CommandPalette extends View {
     const t = theme();
     const fontFamily = settings().font_family ?? settings().font;
 
-    if (this.mode === "create-file" || this.mode === "create-folder" || this.mode === "quick-edit") {
+    if (this.mode === "create-file" || this.mode === "create-folder") {
       return this.renderFsModal(t, fontFamily);
     }
     if (this.mode === "add-alias") {

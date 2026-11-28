@@ -17,7 +17,7 @@
         "name": "command-palette"
       },
       "group": "Command",
-      "words": "run exec shell alias create file folder micro nano >"
+      "words": "run exec shell alias create file folder note >"
     }
   ]
 }

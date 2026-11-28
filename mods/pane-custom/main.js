@@ -34,12 +34,24 @@ function sendViewerCmd(pane, action) {
   setShared("file-viewer.cmd", { pane, action, seq: prev + 1 });
 }
 
+function sendNotesCmd(pane, action) {
+  const prev = shared("rich-notes.cmd")?.seq ?? 0;
+  setShared("rich-notes.cmd", { pane, action, seq: prev + 1 });
+}
+
 function snapshotPane(p) {
   if (p.mod === "file-viewer") {
     const meta = shared("file-viewer.meta")?.[p.pane];
     if (meta?.file && meta?.root) {
       return { kind: "file-viewer", file: meta.file, root: meta.root, on: meta.on ?? null, line: meta.line ?? null, name: p.name };
     }
+  }
+  if (p.mod === "rich-notes") {
+    const meta = shared("rich-notes.meta")?.[p.pane];
+    if (meta?.file) {
+      return { kind: "rich-notes", file: meta.file, root: meta.root ?? null, on: meta.on ?? null, name: p.name || meta.title };
+    }
+    return { kind: "rich-notes", file: null, root: meta?.root ?? null, on: meta?.on ?? null, name: p.name || meta?.title || "Rich Note" };
   }
   if (p.mod === "changes-history") {
     const meta = shared("changes.pane.meta")?.[p.pane];
@@ -78,6 +90,7 @@ function pruneOrphanModMeta(sharedKey, modName) {
 function pruneOrphanViewerMeta() {
   pruneOrphanModMeta("file-viewer.meta", "file-viewer");
   pruneOrphanModMeta("changes.pane.meta", "changes-history");
+  pruneOrphanModMeta("rich-notes.meta", "rich-notes");
 }
 
 function activeSpaceTabId() {
@@ -105,6 +118,15 @@ function reopenClosedPane() {
       direction: "right",
       mod: "file-viewer",
       props: { file: entry.file, root: entry.root, on: entry.on, tab: activeSpaceTabId(), line: entry.line },
+    });
+    if (res?.pane && entry.name) run("pane.rename", { pane: res.pane, name: entry.name });
+    return;
+  }
+  if (entry.kind === "rich-notes") {
+    const res = run("pane.split", {
+      direction: "right",
+      mod: "rich-notes",
+      props: { ...(entry.file ? { file: entry.file } : {}), root: entry.root, on: entry.on, tab: activeSpaceTabId() },
     });
     if (res?.pane && entry.name) run("pane.rename", { pane: res.pane, name: entry.name });
     return;
@@ -146,6 +168,14 @@ function reopenClosedTab() {
       name: entry.name || first.name || first.file,
       mod: "file-viewer",
       props: { file: first.file, root: first.root, on: first.on, tab: null, line: first.line, solo: true },
+    });
+    return;
+  }
+  if (first?.kind === "rich-notes") {
+    run("tab.new", {
+      name: entry.name || first.name || "Rich Note",
+      mod: "rich-notes",
+      props: { ...(first.file ? { file: first.file } : {}), root: first.root, on: first.on, solo: Boolean(first.file) },
     });
     return;
   }
@@ -222,24 +252,33 @@ export default class PaneCustom extends View {
     if (!p) return div();
     const pane = p.pane;
     const isViewer = p.mod === "file-viewer";
+    const isNotes = p.mod === "rich-notes";
     const meta = isViewer ? (shared("file-viewer.meta")?.[pane] ?? null) : null;
+    const notesMeta = isNotes ? (shared("rich-notes.meta")?.[pane] ?? null) : null;
     const viewerFileName = isViewer && meta?.file ? (meta.file.split(/[\\/]/).pop() || meta.file) : null;
-    const baseName = p.name || viewerFileName || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
-    const name = isViewer && meta?.dirty ? `* ${baseName}` : baseName;
+    const notesFileName = isNotes && notesMeta?.file ? (notesMeta.file.split(/[\\/]/).pop() || notesMeta.file) : null;
+    const baseName = p.name || notesFileName || viewerFileName || ((p.program?.agent || p.program?.shell) && p.program.name) || p.title || p.program?.name || "shell";
+    const isDirty = (isViewer && meta?.dirty) || (isNotes && notesMeta?.dirty);
+    const name = isDirty ? `* ${baseName}` : baseName;
+    const notesSub = notesMeta?.relFile || notesMeta?.file || "";
     const subtitle = isViewer
       ? (meta?.file ? (meta.line ? `${meta.file}:${meta.line}` : meta.file) : "")
-      : folder(p.cwd);
+      : isNotes
+        ? (notesSub && notesSub !== baseName ? notesSub : "")
+        : folder(p.cwd);
     const pic = icon(p.program, 14, t.dim);
     const st = p.status;
     const bottom = paneFrame(layout())?.header?.position === "bottom";
 
     const zoomPct = isViewer
       ? (meta?.zoomPct ?? 100)
-      : Math.round((settings().zoom ?? 1) * 100);
+      : isNotes
+        ? (notesMeta?.zoomPct ?? 100)
+        : Math.round((settings().zoom ?? 1) * 100);
 
-    const onZoomOut = () => isViewer ? sendViewerCmd(pane, "zoom_out") : run("app.zoom_out");
-    const onZoomReset = () => isViewer ? sendViewerCmd(pane, "zoom_reset") : run("app.zoom_reset");
-    const onZoomIn = () => isViewer ? sendViewerCmd(pane, "zoom_in") : run("app.zoom_in");
+    const onZoomOut = () => isViewer ? sendViewerCmd(pane, "zoom_out") : isNotes ? sendNotesCmd(pane, "zoom_out") : run("app.zoom_out");
+    const onZoomReset = () => isViewer ? sendViewerCmd(pane, "zoom_reset") : isNotes ? sendNotesCmd(pane, "zoom_reset") : run("app.zoom_reset");
+    const onZoomIn = () => isViewer ? sendViewerCmd(pane, "zoom_in") : isNotes ? sendNotesCmd(pane, "zoom_in") : run("app.zoom_in");
 
     const fontFamily = settings().font_family ?? settings().font;
     return h_flex()
@@ -274,7 +313,7 @@ export default class PaneCustom extends View {
         .child(this.pill(t, `ph-md-${pane}`, meta.preview ? "Preview" : "Raw", Boolean(meta.preview), () => sendViewerCmd(pane, "toggle_preview"))))
       .when(isViewer && !meta?.preview, el => el
         .child(this.pill(t, `ph-wrap-${pane}`, "Wrap", Boolean(meta?.wrap), () => sendViewerCmd(pane, "toggle_wrap"))))
-      .when(this.hovered || p.focused || isViewer, el => el
+      .when(this.hovered || p.focused || isViewer || isNotes, el => el
         .child(this.pill(t, `ph-zo-${pane}`, "−", false, onZoomOut))
         .child(this.pill(t, `ph-zr-${pane}`, `${zoomPct}%`, zoomPct !== 100, onZoomReset))
         .child(this.pill(t, `ph-zi-${pane}`, "+", false, onZoomIn)))

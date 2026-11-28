@@ -50,7 +50,21 @@ export default class Tabs extends View {
         const cmd = await nextCommand();
         if (cmd === "toggle_editor_mode") this.toggleEditorMode();
         else if (cmd === "toggle_gemini_panel") this.toggleGeminiPanel();
+        else if (cmd === "open_notes") this.openRichNote();
       }
+    });
+  }
+
+  openRichNote() {
+    const activeSpace = spaces().find(s => s.active);
+    run("tab.new", {
+      name: "Rich Note",
+      mod: "rich-notes",
+      props: {
+        root: activeSpace?.folder ?? null,
+        on: activeSpace?.machine ?? null,
+        solo: false,
+      },
     });
   }
 
@@ -187,6 +201,7 @@ export default class Tabs extends View {
     const allSpaces = spaces();
     const allPanes = panes();
     const viewerMeta = shared("file-viewer.meta") ?? {};
+    const notesMeta = shared("rich-notes.meta") ?? {};
     const editorMode = Boolean(shared("editor.mode")?.enabled);
     const space = allSpaces.find(p => p.active);
     const shown = space?.tabs ?? [];
@@ -207,9 +222,11 @@ export default class Tabs extends View {
       const program = lead?.program;
       const isFileTab = !program?.icon && tabPanes.some(p => p.mod === "file-viewer");
       const isDiffTab = !program?.icon && !isFileTab && tabPanes.some(p => p.mod === "changes-history");
+      const isNotesTab = !program?.icon && !isFileTab && !isDiffTab && tabPanes.some(p => p.mod === "rich-notes");
       const isDirtyFile = tabPanes.some(p => p.mod === "file-viewer" && viewerMeta[p.pane]?.dirty);
+      const isDirtyNote = tabPanes.some(p => p.mod === "rich-notes" && notesMeta[p.pane]?.dirty);
       const baseName = label(c, lead);
-      const name = isDirtyFile ? `* ${baseName}` : baseName;
+      const name = (isDirtyFile || isDirtyNote) ? `* ${baseName}` : baseName;
       return h_flex().id(`tab-${c.id}`).h(29).px(10).gap(7).rounded(7).items_center().flex_none().text_size(12.8)
         // A rename or status dot on this or an earlier tab can push the active one out.
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
@@ -225,6 +242,7 @@ export default class Tabs extends View {
         .when(Boolean(program?.icon), el => el.child(program.tint ? svg(program.icon).size(14).text_color(t.muted) : image(program.icon).size(14)))
         .when(isFileTab, el => el.child(svg("mods/files/file.svg").size(13).text_color(isDirtyFile ? t.blocked : t.muted)))
         .when(isDiffTab, el => el.child(svg("mods/changes/changes.svg").size(13).text_color(t.muted)))
+        .when(isNotesTab, el => el.child(svg("mods/rich-notes/note.svg").size(13).text_color(isDirtyNote ? t.blocked : t.muted)))
         .child(div().max_w(170).truncate().child(c.zoomed ? `${name} Z` : name))
         .when(c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(c.status === "blocked" || c.status === "done", el => el.child(div().size(6).rounded(3).bg(t[c.status])))

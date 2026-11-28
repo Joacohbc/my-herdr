@@ -239,6 +239,7 @@ export default class SystemMonitor extends View {
         };
         pruneModMeta("file-viewer.meta", "file-viewer");
         pruneModMeta("changes.pane.meta", "changes-history");
+        pruneModMeta("rich-notes.meta", "rich-notes");
 
         if (reason === "manual" || reason === "high-ram" || removedTerminals > 0) {
           const prevSeq = shared("herdr.gc")?.seq ?? 0;
