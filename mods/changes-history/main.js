@@ -1834,7 +1834,9 @@ export default class ChangesHistory extends View {
       t,
       id,
       image("mods/changes-history/vscode.svg").w(16).h(16).flex_none(),
-      this.on ? "Open in VS Code (local repositories only)" : "Open in VS Code (clean profile)",
+      this.on
+        ? "Open in VS Code (local repositories only)"
+        : "Open in VS Code (plain editor, no extensions or AI)",
       (_e, cx) => this.launchVSCode(filePath, cx),
     ).when(Boolean(this.on), b => b.opacity(0.45));
   }
