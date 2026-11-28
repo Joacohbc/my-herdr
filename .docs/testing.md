@@ -6,10 +6,10 @@ Protocolo obligatorio para verificar cualquier cambio antes de darlo por termina
 
 ## 1. Validación Estática y de Render Inicial (`herdr-app check`)
 
-Ejecutar `herdr-app check` sobre cada mod modificado (o sobre los 13 mods tras cambios transversales):
+Ejecutar `herdr-app check` sobre cada mod modificado (o sobre los 14 mods tras cambios transversales):
 
 ```bash
-for mod in files-search file-viewer pane-custom system-monitor ports-monitor agents-custom changes-history tabs-custom web-launcher command-palette docker-monitor ai-usage gemini-chat; do
+for mod in files-search file-viewer pane-custom system-monitor ports-monitor agents-custom changes-history tabs-custom web-launcher command-palette docker-monitor ai-usage gemini-chat rich-notes; do
   herdr-app check ~/.config/herdr-app/mods/$mod || exit 1
 done
 ```

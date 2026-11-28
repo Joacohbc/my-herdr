@@ -1,0 +1,13 @@
+{
+  "place": "none",
+  "title": "Rich Notes",
+  "focusable": true,
+  "palette": [
+    {
+      "title": "New Rich Note / Prompt",
+      "command": "tabs-custom.open_notes",
+      "group": "Notes",
+      "words": "rich text note prompt image markdown hnote ctrl-shift-m"
+    }
+  ]
+}
