@@ -51,7 +51,18 @@ export default class Tabs extends View {
         if (cmd === "toggle_editor_mode") this.toggleEditorMode();
         else if (cmd === "toggle_gemini_panel") this.toggleGeminiPanel();
         else if (cmd === "open_notes") this.openRichNote();
+        else if (cmd === "open_search") this.openSearchDialog();
       }
+    });
+  }
+
+  openSearchDialog() {
+    openOverlay({
+      mod: "files-search",
+      props: { standalone: true },
+      kind: "dialog",
+      width: 820,
+      height: 600,
     });
   }
 

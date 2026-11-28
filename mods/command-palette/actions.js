@@ -502,6 +502,15 @@ const CUSTOM_COMMANDS = [
     action: { kind: "run", command: "tabs-custom.open_notes" },
   },
   {
+    id: "custom:search-global",
+    group: "Search",
+    title: "Search in Spaces / Paths",
+    subtitle: "Search text or files across several spaces and folders at once",
+    words: "search find grep global multiple spaces folders paths ctrl-shift-f",
+    shortcutKey: "tabs-custom.open_search",
+    action: { kind: "run", command: "tabs-custom.open_search" },
+  },
+  {
     id: "custom:run-command",
     group: "Terminal",
     title: "Run Command (> )",

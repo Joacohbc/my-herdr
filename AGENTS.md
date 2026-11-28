@@ -8,7 +8,7 @@ This file holds the rules an agent must follow. Detailed documentation lives in 
 
 | Need | Read |
 | --- | --- |
-| Layout tree, `shared` contracts, RAM/GC lifecycle, decisions D1–D24 | `.docs/architecture.md` |
+| Layout tree, `shared` contracts, RAM/GC lifecycle, decisions D1–D29 | `.docs/architecture.md` |
 | Every custom mod, interactions, limits, scripts | `.docs/mods-catalog.md` |
 | Domain vocabulary (ubiquitous language) | `.docs/context.md` |
 | GPUI runtime restrictions, `hbc-code-design`, language rules | `.docs/code-conventions.md` |

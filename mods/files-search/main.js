@@ -3,6 +3,8 @@ import { v_flex, h_flex, Input, InputState } from "gpui-base";
 import { spaces, panes, focused, exec, watchFolder, theme, settings, window, layout, checking, run, shared, setShared, props, openOverlay, closeOverlay, notify } from "herdr";
 import { searchContent, searchFiles, MAX_MATCHES } from "./search.js";
 import { fileIcon, folderIcon, releaseIconCache } from "./material-icons.js";
+import { getActiveTabContext, openFile } from "./open-file.js";
+import { SearchDialog } from "./search-dialog.js";
 
 const scans = globalThis[Symbol.for("herdr.repoStatus.v3")] ??= new Map();
 const MAX_SCANS = 4;
@@ -86,15 +88,6 @@ async function repoStatus(root, on, { after, visiting, urgent, allowInactive }, 
   return null;
 }
 
-function getActiveTabContext() {
-  const activeSpace = spaces().find(s => s.active) ?? null;
-  const f = focused();
-  const sameSpaceFocus = f?.space === activeSpace?.id ? f : null;
-  const tabId = sameSpaceFocus?.tab ?? activeSpace?.tabs?.find(t => t.active)?.id ?? null;
-  const focusedPaneId = sameSpaceFocus?.pane ?? null;
-  return { activeSpace, sameSpaceFocus, tabId, focusedPaneId };
-}
-
 function location() {
   const { activeSpace: space, sameSpaceFocus, tabId } = getActiveTabContext();
   const allPanes = panes();
@@ -162,6 +155,11 @@ export default class FilesSearch extends View {
     this.overlayId = p?.overlay ?? null;
     if (this.menuData) {
       this.deleteState = null;
+      return;
+    }
+    if (p?.standalone) {
+      this.dialog = new SearchDialog(this.overlayId);
+      this.dialog.init(cx);
       return;
     }
 
@@ -244,6 +242,10 @@ export default class FilesSearch extends View {
   }
 
   close() {
+    if (this.dialog) {
+      this.dialog.close();
+      return;
+    }
     this.context?.watch?.pending?.cancel();
     this.entries.clear();
     this.saved.clear();
@@ -845,99 +847,7 @@ export default class FilesSearch extends View {
   }
 
   show(path, cx, locationTarget = null, event = null) {
-    if (!path || !this.root) return;
-    const { activeSpace, tabId, focusedPaneId } = getActiveTabContext();
-    const isHnote = path.toLowerCase().endsWith(".hnote");
-    const targetMod = isHnote ? "rich-notes" : "file-viewer";
-    const openKey = isHnote ? "rich-notes.open" : "file-viewer.open";
-    const metaKey = isHnote ? "rich-notes.meta" : "file-viewer.meta";
-    const editorMode = Boolean(shared("editor.mode")?.enabled);
-    const forceNewPane = Boolean(event?.modifiers?.shift);
-    const openInNewTab = Boolean(event?.modifiers?.control || event?.modifiers?.platform);
-
-    const fileName = path.split(/[\\/]/).pop() || path;
-    const payload = {
-      file: path,
-      root: this.root,
-      on: this.on ?? null,
-      tab: tabId,
-      ...(isHnote ? {} : {
-        line: locationTarget?.line ?? null,
-        col: locationTarget?.col ?? null,
-        matchLen: locationTarget?.matchLen ?? null,
-        editFirst: editorMode,
-      }),
-    };
-
-    const allPanes = panes();
-    const meta = shared(metaKey) ?? {};
-
-    const openTabDeduplicated = () => {
-      const spaceTabIds = new Set((activeSpace?.tabs ?? []).map(t => t.id));
-      const existingTabPane = allPanes.find(p => {
-        if (p.mod !== targetMod || !spaceTabIds.has(p.tab)) return false;
-        const m = meta[p.pane];
-        const mFile = m?.relFile ?? m?.file;
-        return mFile === path && m?.root === this.root && (m?.on ?? null) === (this.on ?? null);
-      });
-      if (existingTabPane) {
-        run("tab.select", { id: existingTabPane.tab });
-        run("pane.focus", { pane: existingTabPane.pane });
-        if (!isHnote && locationTarget?.line) {
-          const prevSeq = shared("file-viewer.open")?.seq ?? 0;
-          setShared("file-viewer.open", {
-            ...payload,
-            tab: existingTabPane.tab,
-            pane: existingTabPane.pane,
-            jumpOnly: true,
-            seq: prevSeq + 1,
-          });
-        }
-        return;
-      }
-      run("tab.new", {
-        name: fileName,
-        mod: targetMod,
-        props: { ...payload, tab: null, solo: true },
-      });
-    };
-
-    if (openInNewTab) {
-      openTabDeduplicated();
-      return;
-    }
-
-    const tabPanes = tabId ? allPanes.filter(p => p.tab === tabId) : [];
-    const existing = !forceNewPane
-      ? (tabPanes.find(p => p.pane === focusedPaneId && p.mod === targetMod) ?? tabPanes.find(p => p.mod === targetMod))
-      : null;
-
-    if (existing) {
-      const existingMeta = meta[existing.pane];
-      const existingFile = existingMeta?.relFile ?? existingMeta?.file;
-      const isSameFile = existingFile === path && existingMeta?.root === this.root && (existingMeta?.on ?? null) === (this.on ?? null);
-      if (existingMeta?.dirty && !isSameFile) {
-        openTabDeduplicated();
-        return;
-      }
-      const prevSeq = shared(openKey)?.seq ?? 0;
-      setShared(openKey, { ...payload, pane: existing.pane, replace: true, seq: prevSeq + 1 });
-      run("pane.focus", { pane: existing.pane });
-      run("pane.rename", { pane: existing.pane, name: fileName });
-      if (tabPanes.length === 1) {
-        run("tab.rename", { id: tabId, name: fileName });
-      }
-      return;
-    }
-
-    const res = run("pane.split", {
-      direction: "right",
-      mod: targetMod,
-      props: payload,
-    });
-    if (res?.pane) {
-      run("pane.rename", { pane: res.pane, name: fileName });
-    }
+    openFile({ path, root: this.root, on: this.on ?? null }, locationTarget, event);
   }
 
   toggleChip(id, label, active, onClick, t) {
@@ -1328,6 +1238,7 @@ export default class FilesSearch extends View {
     const t = theme();
     const fontFamily = settings().font_family ?? settings().font;
     if (this.menuData) return this.renderContextMenu(t, fontFamily);
+    if (this.dialog) return this.dialog.render(cx, t, fontFamily);
     if (!checking()) {
       if (key() !== this.context?.key) this.refresh(cx);
       else this.refreshIfDue(cx);

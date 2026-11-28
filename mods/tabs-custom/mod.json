@@ -23,6 +23,12 @@
       "command": "tabs-custom.open_notes",
       "group": "Notes",
       "words": "rich text note prompt image markdown hnote ctrl-shift-m"
+    },
+    {
+      "title": "Search in Spaces / Paths",
+      "command": "tabs-custom.open_search",
+      "group": "Search",
+      "words": "search find grep global multiple spaces folders paths ctrl-shift-f"
     }
   ]
 }

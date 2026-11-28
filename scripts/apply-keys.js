@@ -30,6 +30,7 @@ const tabBindings = {
   "ctrl-shift-e": "tabs-custom.toggle_editor_mode",
   "ctrl-shift-g": "tabs-custom.toggle_gemini_panel",
   "ctrl-shift-m": "tabs-custom.open_notes",
+  "ctrl-shift-f": "tabs-custom.open_search",
 };
 
 keys.global["ctrl-shift-n"] = "space.new";
