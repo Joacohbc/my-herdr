@@ -1986,6 +1986,17 @@ export default class RichNotes extends View {
     }, cx);
   }
 
+  exportDoc() {
+    const doc = this.currentDoc();
+    if (this.isCollapsed()) return { doc, partial: false };
+    const blocks = this.selectedPieces().map(piece => ({
+      ...piece,
+      id: piece.id ?? makeBlockId(),
+      type: piece.type === "inline" ? "paragraph" : piece.type,
+    }));
+    return { doc: { ...doc, blocks }, partial: true };
+  }
+
   exportPrompt(cx) {
     if (this.busy) return;
     this.busy = true;
@@ -1994,10 +2005,11 @@ export default class RichNotes extends View {
 
     cx.spawn(async cx => {
       try {
-        const res = await exportPromptMarkdown({ doc: this.currentDoc(), token: this.token, pathMode: "abs" });
+        const { doc, partial } = this.exportDoc();
+        const res = await exportPromptMarkdown({ doc, token: this.token, pathMode: "abs" });
         cx.write_to_clipboard(res.markdown);
         notify({
-          title: "Copied .md to clipboard",
+          title: partial ? "Copied selection as .md" : "Copied .md to clipboard",
           body: res.imageCount > 0
             ? `${res.imageCount} image${res.imageCount === 1 ? "" : "s"} staged in ${res.dir}`
             : "Markdown copied",
@@ -2100,9 +2112,11 @@ export default class RichNotes extends View {
               .text_color(t.solid_foreground)
               .cursor_pointer()
               .hover(s => s.opacity(0.9))
-              .tooltip(`Copy Markdown (${imgCount} image${imgCount === 1 ? "" : "s"} exported to /tmp/herdr-prompts/)`)
+              .tooltip(this.isCollapsed()
+                ? `Copy Markdown (${imgCount} image${imgCount === 1 ? "" : "s"} exported to /tmp/herdr-prompts/)`
+                : "Copy only the selected content as Markdown (images exported to /tmp/herdr-prompts/)")
               .on_click((_e, cx) => this.exportPrompt(cx))
-              .child("Copy .md"),
+              .child(this.isCollapsed() ? "Copy .md" : "Copy selection .md"),
           ),
       )
       .child(
