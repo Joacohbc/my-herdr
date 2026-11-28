@@ -309,27 +309,30 @@ export class SearchDialog {
     this.files = merged.slice(0, MAX_FILE_RESULTS);
   }
 
+  appendRootGroups(groups, root, res, budget) {
+    budget.limited ||= res.limited;
+    for (const group of res.groups) {
+      const room = MAX_MATCHES - budget.total;
+      if (room <= 0) {
+        budget.limited = true;
+        return;
+      }
+      const matches = group.matches.length > room ? group.matches.slice(0, room) : group.matches;
+      budget.limited ||= matches.length < group.matches.length;
+      budget.total += matches.length;
+      groups.push({ ...group, matches, root, id: `${root.key}:${group.path}` });
+    }
+  }
+
   applyContent(ok) {
     const groups = [];
-    let total = 0;
-    let limited = false;
+    const budget = { total: 0, limited: false };
     for (const { root, res } of ok) {
-      limited ||= res.limited;
-      for (const group of res.groups) {
-        const room = MAX_MATCHES - total;
-        if (room <= 0) {
-          limited = true;
-          break;
-        }
-        const matches = group.matches.length > room ? group.matches.slice(0, room) : group.matches;
-        limited ||= matches.length < group.matches.length;
-        total += matches.length;
-        groups.push({ ...group, matches, root, id: `${root.key}:${group.path}` });
-      }
+      this.appendRootGroups(groups, root, res, budget);
     }
     this.groups = groups;
-    this.totalMatches = total;
-    this.limited = limited;
+    this.totalMatches = budget.total;
+    this.limited = budget.limited;
   }
 
   open(root, path, location, event) {
@@ -471,62 +474,64 @@ export class SearchDialog {
     );
   }
 
+  renderGroupHeader(group, collapsed, t) {
+    return h_flex()
+      .id(`sr-file-${group.id}`)
+      .h(26)
+      .flex_none()
+      .px(6)
+      .gap(6)
+      .items_center()
+      .rounded(6)
+      .cursor_pointer()
+      .hover(s => s.bg(t.hover))
+      .on_click((_e, cx) => {
+        if (collapsed) this.collapsed.delete(group.id);
+        else this.collapsed.add(group.id);
+        cx.notify();
+      })
+      .child(svg(`mods/files-search/chevron-${collapsed ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim))
+      .child(image(fileIcon(group.name)).w(15).h(15).flex_none())
+      .child(div().font_semibold().text_size(12.5).text_color(t.foreground).child(group.name))
+      .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(group.dir))
+      .child(div().px(5).py(1).rounded(999).bg(t.surface).text_size(10.5).text_color(t.accent).child(group.root.label))
+      .child(div().px(5).py(1).rounded(999).bg(t.surface).text_size(10.5).text_color(t.muted).child(String(group.matches.length)));
+  }
+
+  renderMatchRow(group, m, idx, t) {
+    return h_flex()
+      .id(`sr-m-${group.id}-${m.line}-${idx}`)
+      .h(24)
+      .flex_none()
+      .pl(24)
+      .pr(8)
+      .gap(6)
+      .items_center()
+      .rounded(5)
+      .cursor_pointer()
+      .hover(s => s.bg(t.hover))
+      .on_click((e) => this.open(group.root, group.path, { line: m.line, col: m.col, matchLen: m.match.length || this.query.length }, e))
+      .child(div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(String(m.line)))
+      .child(
+        h_flex()
+          .flex_1()
+          .min_w(0)
+          .overflow_hidden()
+          .items_center()
+          .text_size(12)
+          .when(Boolean(m.before), el => el.child(div().text_color(t.muted).child(m.before)))
+          .when(Boolean(m.match), el => el.child(div().px(2).rounded(3).bg(t.selection).text_color(t.accent).font_semibold().child(m.match)))
+          .when(Boolean(m.after), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(m.after))),
+      );
+  }
+
   renderContent(t) {
     const out = [];
     for (const group of this.groups) {
       const collapsed = this.collapsed.has(group.id);
-      out.push(
-        h_flex()
-          .id(`sr-file-${group.id}`)
-          .h(26)
-          .flex_none()
-          .px(6)
-          .gap(6)
-          .items_center()
-          .rounded(6)
-          .cursor_pointer()
-          .hover(s => s.bg(t.hover))
-          .on_click((_e, cx) => {
-            if (collapsed) this.collapsed.delete(group.id);
-            else this.collapsed.add(group.id);
-            cx.notify();
-          })
-          .child(svg(`mods/files-search/chevron-${collapsed ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim))
-          .child(image(fileIcon(group.name)).w(15).h(15).flex_none())
-          .child(div().font_semibold().text_size(12.5).text_color(t.foreground).child(group.name))
-          .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim).child(group.dir))
-          .child(div().px(5).py(1).rounded(999).bg(t.surface).text_size(10.5).text_color(t.accent).child(group.root.label))
-          .child(div().px(5).py(1).rounded(999).bg(t.surface).text_size(10.5).text_color(t.muted).child(String(group.matches.length))),
-      );
+      out.push(this.renderGroupHeader(group, collapsed, t));
       if (collapsed) continue;
-      group.matches.forEach((m, idx) => {
-        out.push(
-          h_flex()
-            .id(`sr-m-${group.id}-${m.line}-${idx}`)
-            .h(24)
-            .flex_none()
-            .pl(24)
-            .pr(8)
-            .gap(6)
-            .items_center()
-            .rounded(5)
-            .cursor_pointer()
-            .hover(s => s.bg(t.hover))
-            .on_click((e) => this.open(group.root, group.path, { line: m.line, col: m.col, matchLen: m.match.length || this.query.length }, e))
-            .child(div().w(30).flex_none().text_right().text_size(11).text_color(t.dim).child(String(m.line)))
-            .child(
-              h_flex()
-                .flex_1()
-                .min_w(0)
-                .overflow_hidden()
-                .items_center()
-                .text_size(12)
-                .when(Boolean(m.before), el => el.child(div().text_color(t.muted).child(m.before)))
-                .when(Boolean(m.match), el => el.child(div().px(2).rounded(3).bg(t.selection).text_color(t.accent).font_semibold().child(m.match)))
-                .when(Boolean(m.after), el => el.child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(m.after))),
-            ),
-        );
-      });
+      out.push(...group.matches.map((m, idx) => this.renderMatchRow(group, m, idx, t)));
     }
     if (this.limited) {
       out.push(div().p(8).text_size(11).text_color(t.dim).child(`Showing first ${MAX_MATCHES} matches across all roots — refine your query or include filter`));
