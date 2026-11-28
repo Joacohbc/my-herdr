@@ -262,6 +262,8 @@ export default class RichNotes extends View {
   }
 
   close() {
+    this.hasPendingTyping = false;
+    this.typingTimerSeq += 1;
     this.captionInput?.release();
     this.captionInput = null;
     this.savePathInput?.release();

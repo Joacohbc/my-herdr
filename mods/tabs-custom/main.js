@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, ScrollHandle } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, setShared, layout, settings, checking, nextCommand } from "herdr";
+import { spaces, panes, run, openOverlay, closeOverlay, theme, window, shared, setShared, layout, settings, checking, nextCommand } from "herdr";
 
 const MAX_SWITCHER_MRU = 24;
 const SIDEBAR_RAIL_PX = 44;
@@ -57,13 +57,20 @@ export default class Tabs extends View {
   }
 
   openSearchDialog() {
-    openOverlay({
+    const activeOverlay = shared("search.overlay");
+    if (activeOverlay) {
+      closeOverlay(activeOverlay);
+      setShared("search.overlay", null);
+      return;
+    }
+    const id = openOverlay({
       mod: "files-search",
       props: { standalone: true },
       kind: "dialog",
       width: 820,
       height: 600,
     });
+    if (id) setShared("search.overlay", id);
   }
 
   openRichNote() {

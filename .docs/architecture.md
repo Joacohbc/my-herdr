@@ -55,6 +55,7 @@ Los mods de Herdr corren en contextos aislados dentro de `gpui-shell` y se comun
 | `switcher.mru` | `tabs-custom` | `command-palette` | Historial MRU acotado (máx. `24`) de pares `{ space, tab, at }` visitados para el conmutador estilo *Alt-Tab* en `Ctrl + Shift + P`. |
 | `editor.mode` | `tabs-custom` | `tabs-custom`, `files-search`, `file-viewer`, `command-palette` | `{ enabled, prevSidebarPx, seq }`. Estado global persistido del Modo Editor estilo VS Code (`Ctrl + Shift + E` o botón `Editor`). |
 | `search.scope` | `files-search` (diálogo) | `files-search` (diálogo) | `{ spaces: string[], paths: string[] }`. Última selección de ámbito de la búsqueda global (máx. `8` rutas extra). |
+| `search.overlay` | `tabs-custom`, `files-search` (diálogo) | `tabs-custom`, `files-search` (diálogo) | `string \| null`. Identificador del overlay activo del diálogo global de búsqueda para alternar apertura/cierre con `Ctrl + Shift + F` sin apilar instancias. |
 | `rich-notes.open` | `files-search` | `rich-notes` | `{ file, root, on, tab, pane, replace, seq }`. Reutiliza un panel `rich-notes` no sucio en la pestaña actual al abrir un `.hnote`. |
 | `rich-notes.meta` | `rich-notes` | `pane-custom`, `tabs-custom`, `files-search`, `system-monitor` | Mapa `{ [paneId]: { file, relFile, root, on, title, dirty, zoomPct, viewMode } }`. Sincroniza encabezado, `* ` dirty y reapertura de pestañas. |
 | `rich-notes.cmd` | `pane-custom` | `rich-notes` | `{ pane, action: "toggle_preview" \| "zoom_in" \| "zoom_out" \| "zoom_reset", seq }`. |

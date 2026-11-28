@@ -1,6 +1,6 @@
 import { div, svg, image } from "gpui-kit";
 import { v_flex, h_flex, Input, InputState } from "gpui-base";
-import { spaces, panes, exec, shared, setShared, closeOverlay } from "herdr";
+import { spaces, panes, exec, shared, setShared, closeOverlay, checking } from "herdr";
 import { searchContent, searchFiles, MAX_MATCHES, MAX_FILE_RESULTS } from "./search.js";
 import { fileIcon, releaseIconCache } from "./material-icons.js";
 import { openFile } from "./open-file.js";
@@ -9,6 +9,7 @@ const DEBOUNCE_MS = 180;
 const MAX_CONCURRENT_ROOTS = 3;
 const MAX_EXTRA_PATHS = 8;
 const SCOPE_KEY = "search.scope";
+const OVERLAY_KEY = "search.overlay";
 
 const RESOLVE_DIR_SCRIPT = 'case "$1" in "~") p="$HOME";; "~/"*) p="$HOME/${1#"~/"}";; *) p="$1";; esac; cd -- "$p" 2>/dev/null && pwd -P';
 
@@ -111,10 +112,15 @@ export class SearchDialog {
       this.scheduleSearch(cx);
     });
 
+    if (checking()) return;
+    if (this.overlayId) setShared(OVERLAY_KEY, this.overlayId);
     cx.timer.after(120, () => this.searchInput?.focus());
   }
 
   close() {
+    if (this.overlayId && shared(OVERLAY_KEY) === this.overlayId) {
+      setShared(OVERLAY_KEY, null);
+    }
     this.seq++;
     this.closedSeq++;
     this.groups = [];
