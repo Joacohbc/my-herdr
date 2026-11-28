@@ -7,6 +7,7 @@ import {
   exec,
   run,
   appHome,
+  home,
   readTextFile,
   writeTextFile,
   shared,
@@ -201,6 +202,63 @@ export function openInFileViewer({ relPath, root, on, name }) {
 
   const res = run("pane.split", { direction: "right", mod: targetMod, props: payload });
   if (res?.pane) run("pane.rename", { pane: res.pane, name });
+}
+
+const PASTED_PATH = /^(?:file:\/\/|~\/|\/|\.{1,2}\/)/;
+
+export function parsePastedPath(raw, root) {
+  let text = String(raw ?? "").trim().replace(/^(['"])(.*)\1$/, "$2");
+  if (!text || /[\0\r\n]/.test(text) || !PASTED_PATH.test(text)) return null;
+  if (text.startsWith("file://")) {
+    try { text = decodeURIComponent(text.slice(7)); } catch { return null; }
+  }
+  if (text.startsWith("~/")) text = `${home().replace(/\/+$/, "")}/${text.slice(2)}`;
+  else if (!text.startsWith("/")) {
+    if (!root) return null;
+    text = `${root.replace(/\/+$/, "")}/${text}`;
+  }
+  const parts = [];
+  for (const seg of text.split("/")) {
+    if (!seg || seg === ".") continue;
+    if (seg === "..") parts.pop();
+    else parts.push(seg);
+  }
+  return parts.length ? `/${parts.join("/")}` : null;
+}
+
+const STAT_SCRIPT = 'if [ -d "$1" ]; then echo dir; elif [ -f "$1" ]; then echo file; fi';
+
+export async function resolvePastedPath(raw, { root, on }) {
+  const abs = parsePastedPath(raw, root);
+  if (!abs) return null;
+  const res = await exec("sh", ["-c", STAT_SCRIPT, "_", abs], { cwd: root || undefined, on: on ?? null, timeout: 3000 });
+  const kind = String(res.stdout ?? "").trim();
+  if (res.code !== 0 || (kind !== "file" && kind !== "dir")) return null;
+  if (kind === "dir" && on) return null;
+  const idx = abs.lastIndexOf("/");
+  const name = abs.slice(idx + 1) || abs;
+  return { abs, kind, name, dir: idx > 0 ? abs.slice(0, idx) : "/" };
+}
+
+export function openPastedPath(hit, { root, on }) {
+  if (hit.kind === "dir") {
+    run("terminal.open", { folder: hit.abs, place: "tab", name: hit.name });
+    return;
+  }
+  const base = String(root ?? "").replace(/\/+$/, "");
+  const inside = Boolean(base) && (hit.dir === base || hit.dir.startsWith(`${base}/`));
+  if (inside) {
+    openInFileViewer({ relPath: hit.abs.slice(base.length + 1), root, on, name: hit.name });
+    return;
+  }
+  const isHnote = hit.name.toLowerCase().endsWith(".hnote");
+  const mod = isHnote ? "rich-notes" : "file-viewer";
+  const res = run("tab.new", {
+    name: hit.name,
+    mod,
+    props: { file: hit.name, root: hit.dir, on: on ?? null, tab: null, solo: true },
+  });
+  if (res?.pane) run("pane.rename", { pane: res.pane, name: hit.name });
 }
 
 export function runCommandInTerminal({ command, folder, place = "tab", name, keepOpen = true }) {

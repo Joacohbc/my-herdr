@@ -21,6 +21,9 @@ import {
   buildCommandList,
   buildSwitchItems,
   switchToTarget,
+  parsePastedPath,
+  resolvePastedPath,
+  openPastedPath,
 } from "./actions.js";
 
 const ROW_HEIGHT = 42;
@@ -57,6 +60,8 @@ export default class CommandPalette extends View {
     this.aliasesRaw = null;
     this.aliasesError = null;
     this.commands = buildCommandList();
+    this.pathHit = null;
+    this.pathSeq = 0;
 
     this.fsPath = "";
     this.fsKind = p?.fileKind === "hnote" ? "hnote" : "file";
@@ -79,6 +84,8 @@ export default class CommandPalette extends View {
       if (!this.runnerActive && !this.switcherActive && val.startsWith(">")) {
         const rest = val.slice(1).trimStart();
         this.runnerActive = true;
+        this.pathSeq += 1;
+        this.pathHit = null;
         this.query = rest;
         this.selected = 0;
         this.searchInput.set_value(rest);
@@ -88,6 +95,8 @@ export default class CommandPalette extends View {
       if (!this.runnerActive && !this.switcherActive && val.startsWith("@")) {
         const rest = val.slice(1).trimStart();
         this.switcherActive = true;
+        this.pathSeq += 1;
+        this.pathHit = null;
         this.query = rest;
         this.selected = 0;
         this.searchInput.set_value(rest);
@@ -97,6 +106,7 @@ export default class CommandPalette extends View {
       this.query = val;
       this.selected = 0;
       this.listScroll?.scroll_to_item(0);
+      this.refreshPathHit(val, cx);
       cx.notify();
     });
     this.searchInput.on("submit", (_e, cx) => this.executeSelected(false, cx));
@@ -159,6 +169,8 @@ export default class CommandPalette extends View {
     if (this.listScroll) {
       try { this.listScroll.release(); } catch {}
     }
+    this.pathSeq += 1;
+    this.pathHit = null;
     this.searchInput = null;
     this.fsInput = null;
     this.aliasNameInput = null;
@@ -181,6 +193,21 @@ export default class CommandPalette extends View {
       return;
     }
     this.searchInput?.focus();
+  }
+
+  refreshPathHit(raw, cx) {
+    const seq = ++this.pathSeq;
+    this.pathHit = null;
+    if (this.runnerActive || this.switcherActive) return;
+    if (!parsePastedPath(raw, this.root)) return;
+    cx.spawn(async cx => {
+      await cx.sleep(150);
+      if (seq !== this.pathSeq) return;
+      const hit = await resolvePastedPath(raw, { root: this.root, on: this.on }).catch(() => null);
+      if (seq !== this.pathSeq) return;
+      this.pathHit = hit;
+      cx.notify();
+    });
   }
 
   isRunnerQuery() {
@@ -260,7 +287,18 @@ export default class CommandPalette extends View {
     const q = this.query.trim().toLowerCase();
     const matchedSwitches = buildSwitchItems().filter(item => matchesQuery(item, q));
     const matchedCommands = this.commands.filter(c => matchesQuery(c, q));
-    return [...matchedSwitches, ...matchedCommands].slice(0, MAX_VISIBLE_ROWS);
+    const pathItem = this.pathHit
+      ? [{
+          id: `open-path:${this.pathHit.abs}`,
+          kind: "open-path",
+          group: this.pathHit.kind === "dir" ? "Folder" : "File",
+          title: this.pathHit.name,
+          subtitle: this.pathHit.abs,
+          shortcut: "Enter",
+          hit: this.pathHit,
+        }]
+      : [];
+    return [...pathItem, ...matchedSwitches, ...matchedCommands].slice(0, MAX_VISIBLE_ROWS);
   }
 
   switchMode(mode, cx) {
@@ -322,6 +360,12 @@ export default class CommandPalette extends View {
     if (item.kind === "switch-space" || item.kind === "switch-tab") {
       this.dismiss();
       switchToTarget(item);
+      return;
+    }
+
+    if (item.kind === "open-path") {
+      this.dismiss();
+      openPastedPath(item.hit, { root: this.root, on: this.on });
       return;
     }
 
